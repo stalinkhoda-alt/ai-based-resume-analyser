@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Based Resume Analyzing &amp; Job Matching System</title>
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#10243a;--mute:#5a6b7d;--line:#d5dde6;--acc:#0f766e;--acc2:#0b5d57;--warn:#b45309;--bad:#b42318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--ink);color:#fff;padding:28px 20px}
+header div,main{max-width:980px;margin:0 auto}
+header h1{margin:0 0 4px;font-size:1.6rem}
+header p{margin:0;color:#b9c7d6}
+main{padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:1.1rem}
+label{display:block;font-weight:600;margin:12px 0 6px}
+textarea,select,input[type=text]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+textarea{min-height:170px;resize:vertical}
+.drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer;color:var(--mute)}
+.drop.over,.drop:hover{border-color:var(--acc);color:var(--acc)}
+.drop input{display:none}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:var(--acc);color:#fff}
+button:hover{background:var(--acc2)}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.msg{color:var(--mute);font-size:.92rem;margin-top:8px}.msg.err{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.score{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.ring{width:130px;height:130px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--acc) calc(var(--p)*1%),var(--line) 0)}
+.ring b{width:100px;height:100px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:2rem}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:3px 10px;border-radius:99px;font-size:.85rem;background:#e3f3f1;color:var(--acc2)}
+.chip.miss{background:#fdecd7;color:var(--warn)}.chip.soft{background:#e8ecf9;color:#34438a}
+.bar{height:8px;background:var(--line);border-radius:4px;margin:3px 0 10px}.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+ul{margin:0;padding-left:20px}li{margin:4px 0}
+.small{font-size:.85rem;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><div>
+<h1>AI-Based Resume Analyzing &amp; Job Matching System</h1>
+<p>Upload a resume, pick a job, and get a score, skill gaps and a downloadable report. Runs fully in your browser.</p>
+</div></header>
+<main>
+<section class="card" id="inputCard">
+<h2>1. Add your resume</h2>
+<label class="drop" id="drop">Drop a PDF, DOCX or TXT file here, or click to choose<input type="file" id="file" accept=".pdf,.docx,.txt"></label>
+<label for="resume">Or paste resume text</label>
+<textarea id="resume" placeholder="Paste your resume text here"></textarea>
+<div class="msg" id="fileMsg"></div>
+<h2 style="margin-top:18px">2. Choose a job to match</h2>
+<label for="job">Job role</label>
+<select id="job"></select>
+<div id="customBox" hidden><label for="jd">Paste the job description</label><textarea id="jd" placeholder="Paste a job description"></textarea></div>
+<div class="row"><button id="go">Analyze resume</button><button class="ghost" id="sample" type="button">Try a sample resume</button></div>
+<div class="msg err" id="err" role="alert"></div>
+</section>
+
+<div id="out" hidden>
+<section class="card"><div class="score">
+<div class="ring" id="ring"><b id="scoreNum"></b></div>
+<div><h2 id="scoreTitle">Resume score</h2><div id="scoreNote"></div>
+<div class="row"><button id="dl">Download report</button><button class="ghost" id="again">Analyze another</button></div></div>
+</div></section>
+<div class="grid">
+<section class="card"><h2>Resume summary</h2><dl id="summary"></dl></section>
+<section class="card"><h2>Score breakdown</h2><div id="breakdown"></div></section>
+</div>
+<section class="card"><h2>Detected skills</h2><div class="chips" id="skills"></div></section>
+<section class="card" id="matchCard"><h2 id="matchTitle">Job match</h2><div id="match"></div></section>
+<section class="card"><h2>Recommendations</h2><ul id="recs"></ul></section>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script>
+/* ---------- AI / NLP module: keyword extraction + matching logic ---------- */
+const SKILLS={
+'PHP':['php'],'MySQL':['mysql'],'JavaScript':['javascript','ecmascript'],'HTML':['html','html5'],'CSS':['css','css3'],
+'Bootstrap':['bootstrap'],'jQuery':['jquery'],'AJAX':['ajax'],'JSON':['json'],'API':['api','apis','rest','restful'],
+'Laravel':['laravel'],'Git':['git'],'GitHub':['github'],'XAMPP':['xampp'],'phpMyAdmin':['phpmyadmin'],
+'Python':['python'],'Java':['java'],'C++':['c++'],'C#':['c#'],'SQL':['sql'],'MongoDB':['mongodb'],'PostgreSQL':['postgresql','postgres'],
+'React':['react','reactjs','react.js'],'Angular':['angular'],'Vue':['vue','vue.js'],'TypeScript':['typescript'],'Node.js':['node.js','nodejs','node'],
+'Django':['django'],'Flask':['flask'],'Spring':['spring','spring boot'],'Android':['android'],
+'Machine Learning':['machine learning','ml'],'NLP':['nlp','natural language processing'],'Pandas':['pandas'],'NumPy':['numpy'],
+'Data Analysis':['data analysis','data analytics'],'Excel':['excel'],'Power BI':['power bi'],'Tableau':['tableau'],
+'Docker':['docker'],'AWS':['aws','amazon web services'],'Linux':['linux'],'Agile':['agile','scrum'],
+'Testing':['testing','unit test','unit testing','phpunit','junit','jest','selenium'],'OOP':['oop','object oriented','object-oriented'],
+'MVC':['mvc'],'Data Structures':['data structures','algorithms'],'Figma':['figma'],'SEO':['seo'],
+'Communication':['communication'],'Teamwork':['teamwork','team player','collaboration'],'Leadership':['leadership','team lead'],
+'Problem Solving':['problem solving','problem-solving'],'Time Management':['time management'],'Critical Thinking':['critical thinking']};
+const SOFT=['Communication','Teamwork','Leadership','Problem Solving','Time Management','Critical Thinking'];
+const JOBS=[
+{title:'PHP Developer',skills:['PHP','MySQL','JavaScript','HTML','CSS','API','Git','OOP','Testing','Laravel']},
+{title:'Frontend Developer',skills:['HTML','CSS','JavaScript','React','Git','Bootstrap','API','Testing','Figma','TypeScript']},
+{title:'Full Stack Developer',skills:['JavaScript','Node.js','React','SQL','MongoDB','API','Git','Docker','Testing','HTML','CSS']},
+{title:'Python / Data Analyst',skills:['Python','SQL','Pandas','NumPy','Data Analysis','Excel','Power BI','Machine Learning','Git']},
+{title:'Java Developer',skills:['Java','Spring','MySQL','OOP','API','Git','Testing','Data Structures','Agile']},
+{title:'QA / Test Engineer',skills:['Testing','Agile','SQL','API','Git','Communication','Problem Solving']}];
+const SECTIONS={Summary:/^\s*(summary|objective|profile|about me|career objective)\b/i,
+Education:/^\s*(education|academic|qualifications?)\b/i,
+Experience:/^\s*(work |professional )?(experience|employment|internships?)\b/i,
+Projects:/^\s*(academic |personal )?projects?\b/i,
+Skills:/^\s*(technical |key )?(skills|core competencies)\b/i,
+Certifications:/^\s*(certifications?|courses|achievements)\b/i};
+
+function has(text,term){
+  const e=term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return new RegExp('(?<![a-z0-9+#])'+e+'(?![a-z0-9+#])','i').test(text);
+}
+function detect(text){return Object.keys(SKILLS).filter(k=>SKILLS[k].some(a=>has(text,a)));}
+
+function sectionBlock(lines,name){
+  const i=lines.findIndex(l=>l.length<40&&SECTIONS[name].test(l)); if(i<0) return null;
+  let j=lines.length;
+  for(let k=i+1;k<lines.length;k++){ if(lines[k].length<40&&Object.values(SECTIONS).some(r=>r.test(lines[k]))){j=k;break;} }
+  return lines.slice(i+1,j);
+}
+
+function analyze(text,jobTitle,jobSkills){
+  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const words=text.split(/\s+/).filter(Boolean).length;
+  const found={};for(const s in SECTIONS)found[s]=!!sectionBlock(lines,s);
+  const email=(text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)||[])[0]||'';
+  const phone=(text.match(/(\+?\d[\d\s().-]{8,}\d)/)||[])[0]||'';
+  const links=/linkedin\.com|github\.com/i.test(text);
+  const degrees=[...new Set((text.match(/\b(b\.?\s?tech|m\.?\s?tech|b\.?e\.?|bachelor[^,\n]*|master[^,\n]*|bca|mca|b\.?sc|m\.?sc|mba|diploma)\b/gi)||[]).map(d=>d.trim()))].slice(0,3);
+  const skills=detect(text);
+  const stated=(text.match(/(\d+(?:\.\d+)?)\s*\+?\s*years?/i)||[])[1];
+  let years=stated?parseFloat(stated):0;
+  if(!years){const now=new Date().getFullYear();let sum=0;
+    for(const m of text.matchAll(/((?:19|20)\d\d)\s*(?:-|–|to)\s*((?:19|20)\d\d|present|current)/gi)){
+      const a=+m[1],b=/\d/.test(m[2])?+m[2]:now;if(b>=a&&b-a<15)sum+=b-a;}
+    years=sum;}
+  const pb=sectionBlock(lines,'Projects')||[];
+  const bullets=pb.filter(l=>/^[•\-*–▪]/.test(l)).length;
+  const projects=pb.length?(bullets||Math.min(pb.length,5)):0;
+  const quant=(text.match(/\b\d+(\.\d+)?\s?(%|x\b|\+|k\b|users|customers|projects|clients)/gi)||[]).length;
+  const verbs=new Set((text.match(/\b(developed|built|designed|implemented|led|created|managed|optimi[sz]ed|deployed|improved|reduced|automated)\b/gi)||[]).map(v=>v.toLowerCase())).size;
+  const name=lines[0]&&lines[0].length<40&&!/[@\d]/.test(lines[0])?lines[0]:'Not detected';
+
+  const parts={
+    'Sections (education, experience, projects, skills, summary)':[['Education','Experience','Projects','Skills','Summary'].reduce((a,s)=>a+(found[s]?(s==='Summary'?5:10):0),0),45],
+    'Contact details':[(email?5:0)+(phone?5:0)+(links?5:0),15],
+    'Skill coverage':[Math.min(20,skills.length*2),20],
+    'Impact (numbers and action verbs)':[Math.min(10,quant*3)+Math.min(5,verbs),15],
+    'Length':[words>=250&&words<=900?5:words>=120?3:1,5]};
+  const completeness=Object.values(parts).reduce((a,p)=>a+p[0],0);
+
+  let match=null;
+  if(jobSkills&&jobSkills.length){
+    const matched=jobSkills.filter(s=>skills.includes(s)),missing=jobSkills.filter(s=>!skills.includes(s));
+    match={title:jobTitle,matched,missing,pct:Math.round(matched.length/jobSkills.length*100)};}
+  const score=match?Math.round(completeness*0.7+match.pct*0.3):completeness;
+
+  const recs=[];
+  for(const s of ['Summary','Education','Experience','Projects','Skills'])if(!found[s])recs.push('Add a clear "'+s+'" section with its own heading.');
+  if(!email)recs.push('Add an email address so recruiters can contact you.');
+  if(!phone)recs.push('Add a phone number.');
+  if(!links)recs.push('Link your GitHub or LinkedIn profile.');
+  if(quant<2)recs.push('Add measurable outcomes to projects (for example "cut page load time by 40%").');
+  if(verbs<4)recs.push('Start bullet points with action verbs such as developed, built, designed or deployed.');
+  if(skills.length<8)recs.push('List more relevant technical skills and tools you have used.');
+  if(!skills.includes('GitHub')&&!skills.includes('Git'))recs.push('Mention Git/GitHub experience.');
+  if(!skills.some(s=>SOFT.includes(s)))recs.push('Add soft skills such as communication or teamwork.');
+  if(match&&match.missing.length)recs.push('Add these missing keywords if you have the experience: '+match.missing.join(', ')+'.');
+  if(words<250)recs.push('Your resume is short ('+words+' words). Add detail on projects and responsibilities.');
+  if(words>900)recs.push('Your resume is long ('+words+' words). Aim for one to two pages.');
+  if(!recs.length)recs.push('Your resume covers the basics well. Tailor it to each job you apply for.');
+  return {name,email,phone,degrees,years,projects,skills,parts,completeness,match,score,recs,words};
+}
+
+function reportText(r){
+  const L=['AI RESUME ANALYSIS REPORT','Generated: '+new Date().toLocaleString(),'',
+  'Overall score: '+r.score+'%','Resume completeness: '+r.completeness+'%'];
+  if(r.match)L.push('Job match ('+r.match.title+'): '+r.match.pct+'%');
+  L.push('','SUMMARY','Name: '+r.name,'Email: '+(r.email||'-'),'Phone: '+(r.phone||'-'),'Education: '+(r.degrees.join(', ')||'-'),
+    'Experience: '+(r.years?r.years+' years':'-'),'Projects: '+r.projects,'','DETECTED SKILLS',r.skills.join(', ')||'None','');
+  if(r.match)L.push('MATCHED KEYWORDS',r.match.matched.join(', ')||'None','','MISSING KEYWORDS',r.match.missing.join(', ')||'None','');
+  L.push('SCORE BREAKDOWN');for(const k in r.parts)L.push('- '+k+': '+r.parts[k][0]+'/'+r.parts[k][1]);
+  L.push('','RECOMMENDATIONS');r.recs.forEach((x,i)=>L.push((i+1)+'. '+x));
+  return L.join('\n');
+}
+/* ---------- end of pure logic (UI below) ---------- */
+
+const SAMPLE=`Aarav Sharma
+aarav.sharma@example.com | +91 98765 43210 | github.com/aarav-dev
+
+Summary
+B.Tech CSE student with 1.5 years of hands-on experience building PHP and MySQL web applications.
+
+Education
+B.Tech in Computer Science and Engineering, 2022 - 2026
+
+Experience
+Web Development Intern, 2024 - 2025
+- Developed REST API endpoints in PHP and MySQL used by 500+ users
+- Built responsive pages with HTML, CSS, JavaScript and Bootstrap
+
+Projects
+- Library Management System using PHP, MySQL and XAMPP
+- Portfolio website deployed with Git and GitHub
+- Attendance tracker that reduced manual work by 60%
+
+Skills
+PHP, MySQL, JavaScript, HTML, CSS, Bootstrap, Git, Teamwork, Communication`;
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let last=null;
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+$('job').innerHTML=JOBS.map((j,i)=>`<option value="${i}">${esc(j.title)}</option>`).join('')+'<option value="custom">Paste my own job description</option><option value="none">No job (score resume only)</option>';
+$('job').onchange=()=>{$('customBox').hidden=$('job').value!=='custom';};
+
+async function readFile(f){
+  const n=f.name.toLowerCase();
+  if(n.endsWith('.pdf')){
+    const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let out='';
+    for(let p=1;p<=pdf.numPages;p++){const c=await(await pdf.getPage(p)).getTextContent();let y=null;
+      for(const it of c.items){const cy=it.transform[5];if(y!==null&&Math.abs(cy-y)>2)out+='\n';out+=it.str+' ';y=cy;}out+='\n';}
+    return out;}
+  if(n.endsWith('.docx'))return(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value;
+  if(n.endsWith('.txt'))return f.text();
+  throw new Error('Unsupported file type. Use PDF, DOCX or TXT.');
+}
+async function loadFile(f){
+  if(!f)return;$('err').textContent='';$('fileMsg').textContent='Reading '+f.name+'...';
+  try{const t=await readFile(f);$('resume').value=t.trim();
+    $('fileMsg').textContent=t.trim()?'Loaded '+f.name+'. Review the text below, then analyze.':'No text found. Scanned PDFs need OCR - paste the text instead.';}
+  catch(e){$('fileMsg').textContent='';$('err').textContent=e.message;}
+}
+$('file').onchange=e=>loadFile(e.target.files[0]);
+const drop=$('drop');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+$('sample').onclick=()=>{$('resume').value=SAMPLE;$('job').value='0';$('customBox').hidden=true;$('fileMsg').textContent='Sample loaded.';};
+
+$('go').onclick=()=>{
+  $('err').textContent='';
+  const text=$('resume').value.trim();
+  if(text.split(/\s+/).length<30){$('err').textContent='Add your resume first: upload a file or paste at least a few lines of text.';return;}
+  const v=$('job').value;let title='',sk=null;
+  if(v==='custom'){sk=detect($('jd').value);title='Custom job';
+    if(!sk.length){$('err').textContent='No known skills found in that job description. Paste a longer description or pick a listed role.';return;}}
+  else if(v!=='none'){title=JOBS[+v].title;sk=JOBS[+v].skills;}
+  last=analyze(text,title,sk);render(last);
+};
+function render(r){
+  $('out').hidden=false;
+  $('ring').style.setProperty('--p',r.score);$('scoreNum').textContent=r.score+'%';
+  $('scoreNote').textContent=r.match?'Completeness '+r.completeness+'% (70% of score) and job match '+r.match.pct+'% (30% of score).':'Based on resume completeness and keywords.';
+  const rows=[['Name',r.name],['Email',r.email||'Not found'],['Phone',r.phone||'Not found'],['Education',r.degrees.join(', ')||'Not found'],
+    ['Experience',r.years?r.years+' years':'Not detected'],['Projects',r.projects],['Words',r.words]];
+  $('summary').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
+  $('breakdown').innerHTML=Object.entries(r.parts).map(([k,[a,b]])=>`<div>${esc(k)}: <b>${a}/${b}</b></div><div class="bar"><i style="width:${a/b*100}%"></i></div>`).join('');
+  $('skills').innerHTML=r.skills.length?r.skills.map(s=>`<span class="chip ${SOFT.includes(s)?'soft':''}">${esc(s)}</span>`).join(''):'<span class="small">No known skills detected.</span>';
+  $('matchCard').hidden=!r.match;
+  if(r.match){$('matchTitle').textContent='Job match: '+r.match.title+' ('+r.match.pct+'%)';
+    $('match').innerHTML='<div class="bar"><i style="width:'+r.match.pct+'%"></i></div><p><b>Matched</b></p><div class="chips">'+(r.match.matched.map(s=>`<span class="chip">${esc(s)}</span>`).join('')||'<span class="small">None</span>')+'</div><p><b>Missing</b></p><div class="chips">'+(r.match.missing.map(s=>`<span class="chip miss">${esc(s)}</span>`).join('')||'<span class="small">None - every keyword found.</span>')+'</div>';}
+  $('recs').innerHTML=r.recs.map(x=>`<li>${esc(x)}</li>`).join('');
+  $('out').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+$('dl').onclick=()=>{if(!last)return;const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([reportText(last)],{type:'text/plain'}));a.download='resume-analysis-report.txt';a.click();URL.revokeObjectURL(a.href);};
+$('again').onclick=()=>{$('out').hidden=true;$('resume').value='';$('file').value='';$('fileMsg').textContent='';window.scrollTo(0,0);};
+</script>
+</body>
+</html>
